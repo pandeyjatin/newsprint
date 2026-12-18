@@ -3,29 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Newsprint Sudoku</title>
+  <title>The Daily Newsprint Sudoku</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell" id="appShell">
-    <!-- Left Sidebar: Saved Newspaper Archive -->
+    <!-- Left Sidebar: Broadsheet Edition Archive -->
     <aside class="sidebar">
       <div class="masthead">
         <div class="masthead-top">
           <span class="masthead-kicker">EDITION ARCHIVE</span>
-          <span class="masthead-edition" id="archiveCount">0 puzzles</span>
+          <span class="masthead-edition" id="archiveCount">0 editions</span>
         </div>
-        <h1>Newsprint Sudoku</h1>
-        <p class="masthead-sub">PDF Screenshot OCR &amp; Puzzle Desk</p>
+        <h1>The Daily Sudoku</h1>
+        <div class="dateline-rule">
+          <span id="mastheadToday">PRINT SUPPLEMENT</span>
+          <span>OCR DESK</span>
+        </div>
       </div>
 
       <div class="sidebar-actions">
         <button class="btn btn-primary full-width" id="btnOpenImport">
-          <span class="icon">+</span> Import Screenshot
+          <span class="icon">+</span> Import PDF Screenshot
         </button>
-        <button class="btn btn-ghost full-width" id="btnNewBlank">
-          Create Blank Grid
-        </button>
+        <div class="action-pair">
+          <button class="btn btn-ghost" id="btnPasteSidebar" title="Paste screenshot from clipboard (Ctrl+V)">
+            Paste (Ctrl+V)
+          </button>
+          <button class="btn btn-ghost" id="btnNewBlank">
+            Blank Grid
+          </button>
+        </div>
       </div>
 
       <div class="filter-bar">
@@ -33,9 +41,9 @@
         <div class="filter-row">
           <input type="date" id="filterDate" class="input input-sm" title="Filter by date" />
           <select id="sortOrder" class="input input-sm">
-            <option value="newest">Newest Date</option>
-            <option value="oldest">Oldest Date</option>
-            <option value="incomplete">Unfinished First</option>
+            <option value="newest">Newest Edition</option>
+            <option value="oldest">Oldest Edition</option>
+            <option value="incomplete">Unsolved First</option>
           </select>
         </div>
       </div>
@@ -43,27 +51,46 @@
       <div class="puzzle-list" id="puzzleList">
         <!-- Populated dynamically -->
       </div>
+
+      <div class="archive-footer">
+        <div class="save-loc-header">
+          <span>SAVE FILE LOCATION</span>
+          <button class="btn btn-xs btn-ghost" id="btnOpenSaveFolder">Open Folder</button>
+        </div>
+        <div class="save-loc-path" id="saveLocPath" title="Local JSON archive path">Locating save file...</div>
+      </div>
     </aside>
 
     <!-- Main Studio Workspace -->
     <main class="main-stage">
+      <!-- Toast notification -->
+      <div class="toast hidden" id="toastBanner"></div>
+
       <!-- Empty Welcome / Dropzone State -->
       <section class="empty-stage" id="emptyStage">
         <div class="drop-hero" id="dropHero">
-          <div class="drop-badge">OCR + CSP DISAMBIGUATION</div>
-          <h2>Drop a newspaper PDF Sudoku screenshot here</h2>
-          <p>
-            Works with skewed scans, serif/sans-serif fonts, shaded 3×3 boxes, extra page text, and dark-mode PDFs.
+          <div class="broadsheet-banner">
+            <span>PUZZLES &amp; DIVERSIONS</span>
+            <span>·</span>
+            <span>CLIPPING DESK</span>
+          </div>
+          <h2>Drop a Newspaper PDF Sudoku Screenshot</h2>
+          <p class="lead-copy">
+            Clip any puzzle straight from a newspaper PDF—skewed scans, shaded 3×3 blocks,
+            serif or sans-serif typefaces, surrounding column text, or dark-mode viewers.
           </p>
           <div class="drop-cta-row">
-            <button class="btn btn-primary btn-lg" id="btnChooseFileHero">Choose Screenshot File</button>
-            <span class="or-divider">or press <kbd>Ctrl</kbd>+<kbd>V</kbd> to paste from clipboard</span>
+            <div class="hero-btns">
+              <button class="btn btn-primary btn-lg" id="btnChooseFileHero">Choose Screenshot File</button>
+              <button class="btn btn-ghost btn-lg" id="btnPasteHero">Paste from Clipboard (Ctrl+V)</button>
+            </div>
+            <span class="or-divider">or drag &amp; drop an image anywhere in this window</span>
           </div>
           <div class="feature-pills">
-            <span>Adaptive Perspective Warp</span>
+            <span>Homography Perspective Warp</span>
             <span>Multi-Font CNN</span>
             <span>Same-Font Prototype Boost</span>
-            <span>Sudoku CSP Auto-Repair</span>
+            <span>CSP Auto-Repair</span>
           </div>
         </div>
       </section>
@@ -71,17 +98,29 @@
       <!-- Active Play Workspace -->
       <section class="play-stage hidden" id="playStage">
         <header class="puzzle-meta-bar">
+          <div class="edition-strip">
+            <span class="strip-kicker">DAILY PUZZLE EDITION</span>
+            <div class="meta-status-row">
+              <div class="timer-pill">
+                <span id="timerDisplay">00:00</span>
+                <button class="btn-icon" id="btnToggleTimer" title="Pause / Resume timer">⏸</button>
+              </div>
+              <span class="save-badge" id="saveStatus">Autosaved</span>
+              <button class="btn btn-xs btn-ghost" id="btnSaveNow">Save Now</button>
+            </div>
+          </div>
+
           <div class="meta-fields">
             <div class="field-group grow">
-              <label>Puzzle Title</label>
-              <input type="text" id="metaTitle" class="input input-title" placeholder="Daily Newspaper Sudoku" />
+              <label>Puzzle Headline</label>
+              <input type="text" id="metaTitle" class="input input-title" placeholder="Saturday Cryptic Sudoku" />
             </div>
             <div class="field-group">
-              <label>Newspaper / Source</label>
-              <input type="text" id="metaSource" class="input" placeholder="NYT, Guardian, PDF..." />
+              <label>Newspaper / PDF</label>
+              <input type="text" id="metaSource" class="input" placeholder="NYT, Guardian, The Hindu..." />
             </div>
             <div class="field-group">
-              <label>Date</label>
+              <label>Edition Date</label>
               <input type="date" id="metaDate" class="input" />
             </div>
             <div class="field-group">
@@ -92,24 +131,18 @@
               </div>
             </div>
           </div>
-
-          <div class="meta-status-row">
-            <div class="timer-pill">
-              <span id="timerDisplay">00:00</span>
-              <button class="btn-icon" id="btnToggleTimer" title="Pause / Resume timer">⏸</button>
-            </div>
-            <span class="save-badge" id="saveStatus">Saved</span>
-            <button class="btn btn-sm btn-ghost" id="btnSaveNow">Save</button>
-          </div>
         </header>
 
         <div class="play-layout">
           <div class="board-column">
-            <div class="sudoku-board" id="playBoard" tabindex="0" aria-label="Sudoku Board">
-              <!-- 81 cells rendered by JS -->
+            <div class="board-frame">
+              <div class="sudoku-board" id="playBoard" tabindex="0" aria-label="Sudoku Board">
+                <!-- 81 cells rendered by JS -->
+              </div>
+              <div class="solved-stamp hidden" id="solvedStamp">SOLVED</div>
             </div>
             <div class="hint-banner hidden" id="hintBanner">
-              <span class="hint-tag">HINT</span>
+              <span class="hint-tag">CLUE NOTE</span>
               <span id="hintText"></span>
               <button class="btn-icon" id="btnCloseHint">✕</button>
             </div>
@@ -117,9 +150,9 @@
 
           <div class="controls-column">
             <div class="control-card">
-              <div class="card-label">INPUT MODE</div>
+              <div class="card-label">TYPESETTING &amp; ENTRY</div>
               <div class="mode-grid">
-                <button class="btn btn-toggle active" id="btnModeNormal">Pen (1-9)</button>
+                <button class="btn btn-toggle active" id="btnModeNormal">Ink (1–9)</button>
                 <button class="btn btn-toggle" id="btnModePencil">Pencil Marks (N)</button>
               </div>
 
@@ -131,24 +164,24 @@
                 <button class="btn btn-ghost" id="btnUndo" title="Ctrl+Z">Undo</button>
                 <button class="btn btn-ghost" id="btnRedo" title="Ctrl+Y">Redo</button>
                 <button class="btn btn-ghost" id="btnErase" title="Backspace / 0">Erase</button>
-                <button class="btn btn-ghost" id="btnAutoPencil" title="Fill legal candidates">Auto Candidates</button>
+                <button class="btn btn-ghost" id="btnAutoPencil" title="Fill legal candidates">Auto Marks</button>
               </div>
             </div>
 
             <div class="control-card">
-              <div class="card-label">SOLVER &amp; VERIFICATION</div>
+              <div class="card-label">VERIFICATION &amp; SOLVER</div>
               <div class="action-stack">
                 <button class="btn btn-sage" id="btnHint">Smart Logical Hint</button>
                 <button class="btn btn-ghost" id="btnCheck">Check Conflicts &amp; Uniqueness</button>
                 <button class="btn btn-ghost" id="btnSolve">Reveal Full Solution</button>
-                <button class="btn btn-ghost" id="btnEditClues">Edit Fixed Clues</button>
+                <button class="btn btn-ghost" id="btnEditClues">Edit Printed Clues</button>
               </div>
               <div class="solver-status" id="solverStatus">Ready</div>
             </div>
 
             <div class="control-card">
-              <div class="card-label">NOTES / EDITION MEMO</div>
-              <textarea id="metaMemo" class="input textarea" rows="3" placeholder="e.g., Page 12 Saturday crossword supplement, tricky middle box..."></textarea>
+              <div class="card-label">MARGINALIA / EDITION NOTES</div>
+              <textarea id="metaMemo" class="input textarea" rows="3" placeholder="Page number, difficulty rating, solving notes..."></textarea>
             </div>
           </div>
         </div>
@@ -160,11 +193,12 @@
       <div class="modal-panel">
         <div class="modal-header">
           <div>
-            <span class="masthead-kicker">NEWSPAPER OCR INSPECTOR</span>
-            <h2>Review &amp; Label Imported Sudoku</h2>
+            <span class="masthead-kicker">NEWSPAPER CLIPPING DESK · OCR INSPECTOR</span>
+            <h2>Verify &amp; Label Imported Puzzle</h2>
           </div>
           <div class="modal-header-actions">
-            <button class="btn btn-ghost" id="btnChooseAnother">Choose Another Image</button>
+            <button class="btn btn-ghost" id="btnChooseAnother">Choose Image</button>
+            <button class="btn btn-ghost" id="btnPasteModal">Paste Clipboard</button>
             <button class="btn btn-ghost" id="btnCloseModal">Cancel</button>
           </div>
         </div>
@@ -173,7 +207,7 @@
           <!-- Col 1: Original Screenshot + Draggable Corners + Rectified Preview -->
           <div class="ocr-col ocr-col-image">
             <div class="panel-subhead">
-              <span>Source Screenshot (drag corners to adjust)</span>
+              <span>Source Clipping (drag corners to adjust)</span>
               <div class="mini-btns">
                 <button class="btn btn-xs btn-ghost" id="btnResetCorners">Auto-Detect</button>
                 <button class="btn btn-xs btn-primary" id="btnRescanCorners">Re-Scan Quad</button>
@@ -197,7 +231,7 @@
           <!-- Col 2: Interactive 9x9 Imported Grid + Candidate Inspector -->
           <div class="ocr-col ocr-col-grid">
             <div class="panel-subhead">
-              <span>Recognized Grid (click any cell to inspect/edit)</span>
+              <span>Typeset Proof (click any cell to edit)</span>
               <span class="legend-pills">
                 <span class="pill pill-amber">Low Conf</span>
                 <span class="pill pill-sage">CSP Fixed</span>
@@ -206,7 +240,7 @@
             <div class="sudoku-board ocr-board" id="ocrBoard" tabindex="0"></div>
 
             <div class="cell-inspector" id="cellInspector">
-              <div class="inspector-title" id="inspectorTitle">Select a cell to view CNN + Font-Prototype probabilities</div>
+              <div class="inspector-title" id="inspectorTitle">Select a cell to view CNN + Prototype probabilities</div>
               <div class="prob-bars" id="probBars"></div>
               <div class="quick-edit-row" id="quickEditRow"></div>
             </div>
@@ -215,12 +249,12 @@
           <!-- Col 3: Date/Time/Newspaper Labeling & Confirm -->
           <div class="ocr-col ocr-col-meta">
             <div class="panel-subhead">
-              <span>Date, Time &amp; Edition Label</span>
+              <span>Edition Date, Time &amp; Label</span>
             </div>
 
             <div class="form-stack">
               <div class="field-group">
-                <label>Puzzle Title</label>
+                <label>Puzzle Headline</label>
                 <input type="text" id="impTitle" class="input" placeholder="e.g., Saturday Cryptic Sudoku" />
               </div>
 
@@ -254,7 +288,7 @@
               <div class="import-warning hidden" id="importWarning"></div>
 
               <button class="btn btn-primary btn-lg full-width" id="btnConfirmImport">
-                Import &amp; Play Puzzle
+                Import &amp; Start Solving
               </button>
             </div>
           </div>
@@ -265,8 +299,8 @@
     <!-- Global Drag Overlay -->
     <div class="drag-overlay hidden" id="dragOverlay">
       <div class="drag-box">
-        <h3>Drop Newspaper Screenshot</h3>
-        <p>Release to run grid rectification &amp; multi-font OCR</p>
+        <h3>Drop Newspaper Clipping</h3>
+        <p>Release to rectify the 9×9 grid and run multi-font OCR</p>
       </div>
     </div>
 

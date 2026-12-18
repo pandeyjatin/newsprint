@@ -14,7 +14,9 @@ const state = {
   elapsedSeconds: 0,
   timerPaused: false,
   dirty: false,
+  autosaveTimer: null,
   conflicts: new Set(),
+  lastPasteAt: 0,
 
   // Import inspector state
   importImageB64: null,
@@ -30,12 +32,16 @@ const state = {
 const els = {
   puzzleList: document.getElementById("puzzleList"),
   archiveCount: document.getElementById("archiveCount"),
+  mastheadToday: document.getElementById("mastheadToday"),
+  saveLocPath: document.getElementById("saveLocPath"),
+  toastBanner: document.getElementById("toastBanner"),
   searchInput: document.getElementById("searchInput"),
   filterDate: document.getElementById("filterDate"),
   sortOrder: document.getElementById("sortOrder"),
   emptyStage: document.getElementById("emptyStage"),
   playStage: document.getElementById("playStage"),
   playBoard: document.getElementById("playBoard"),
+  solvedStamp: document.getElementById("solvedStamp"),
   numpad: document.getElementById("numpad"),
   metaTitle: document.getElementById("metaTitle"),
   metaSource: document.getElementById("metaSource"),
@@ -73,6 +79,14 @@ const els = {
   fileInput: document.getElementById("fileInput"),
 };
 
+let toastTimeout = null;
+function showToast(msg) {
+  els.toastBanner.textContent = msg;
+  els.toastBanner.classList.remove("hidden");
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => els.toastBanner.classList.add("hidden"), 3200);
+}
+
 function fmtDuration(sec) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -91,8 +105,21 @@ function nowDateTimeLocal() {
 
 function setDirty(flag) {
   state.dirty = flag;
-  els.saveStatus.textContent = flag ? "Unsaved changes" : "Saved";
-  els.saveStatus.classList.toggle("dirty", flag);
+  if (flag) {
+    els.saveStatus.textContent = "Saving...";
+    els.saveStatus.classList.add("dirty");
+  } else {
+    els.saveStatus.textContent = "Autosaved ✓";
+    els.saveStatus.classList.remove("dirty");
+  }
+}
+
+function scheduleAutosave(delayMs = 300) {
+  setDirty(true);
+  clearTimeout(state.autosaveTimer);
+  state.autosaveTimer = setTimeout(() => {
+    saveCurrentPuzzle();
+  }, delayMs);
 }
 
 function computeConflicts(board) {
@@ -157,8 +184,10 @@ function isSamePeer(a, b) {
 function renderPlayBoard() {
   state.conflicts = computeConflicts(state.current);
   const selVal = state.current[state.selectedIdx];
-  els.playBoard.innerHTML = "";
+  const isSolved = state.current.every((v) => v >= 1 && v <= 9) && state.conflicts.size === 0;
+  els.solvedStamp.classList.toggle("hidden", !isSolved);
 
+  els.playBoard.innerHTML = "";
   for (let i = 0; i < 81; i++) {
     const r = Math.floor(i / 9);
     const c = i % 9;
@@ -242,8 +271,8 @@ function applyDigitInput(digit, forcePencil = false) {
     state.clues[idx] = digit;
     state.current[idx] = digit;
     state.pencilMasks[idx] = 0;
-    setDirty(true);
     renderPlayBoard();
+    scheduleAutosave(250);
     return;
   }
 
@@ -259,7 +288,6 @@ function applyDigitInput(digit, forcePencil = false) {
   } else {
     state.current[idx] = state.current[idx] === digit ? 0 : digit;
     state.pencilMasks[idx] = 0;
-    // Clear matching pencil marks in peers
     if (state.current[idx] !== 0) {
       const bit = ~(1 << (digit - 1));
       for (let j = 0; j < 81; j++) {
@@ -267,8 +295,8 @@ function applyDigitInput(digit, forcePencil = false) {
       }
     }
   }
-  setDirty(true);
   renderPlayBoard();
+  scheduleAutosave(250);
   checkCompletionBanner();
 }
 
@@ -302,15 +330,15 @@ function renderSidebar() {
     list.sort((a, b) => Number(a.completed) - Number(b.completed));
   }
 
-  els.archiveCount.textContent = `${state.puzzles.length} puzzle${state.puzzles.length === 1 ? "" : "s"}`;
+  els.archiveCount.textContent = `${state.puzzles.length} edition${state.puzzles.length === 1 ? "" : "s"}`;
   els.puzzleList.innerHTML = "";
 
   if (list.length === 0) {
     const empty = document.createElement("div");
-    empty.style.cssText = "text-align:center;color:#736d60;padding:24px 8px;font-size:12px;";
+    empty.style.cssText = "text-align:center;color:#665f52;padding:24px 8px;font-size:12px;font-style:italic;";
     empty.textContent = state.puzzles.length === 0
-      ? "No saved puzzles yet. Drop or paste a newspaper screenshot!"
-      : "No puzzles match your search/date filter.";
+      ? "Archive is empty. Drop or paste (Ctrl+V) a newspaper screenshot!"
+      : "No saved editions match your search or date filter.";
     els.puzzleList.appendChild(empty);
     return;
   }
@@ -337,10 +365,10 @@ function renderSidebar() {
     info.className = "card-info";
     info.innerHTML = `
       <div class="card-title">${escapeHtml(p.title || "Newspaper Sudoku")}</div>
-      <div class="card-source">${escapeHtml(p.source || "PDF Screenshot")}</div>
+      <div class="card-source">${escapeHtml(p.source || "PDF Clipping")}</div>
       <div class="card-meta-row">
         <span class="dt-badge">${escapeHtml(p.puzzle_date)} · ${escapeHtml(p.puzzle_time)}</span>
-        <span class="prog-badge ${p.completed ? "done" : ""}">${p.completed ? "Solved ✓" : `${filled}/81`}</span>
+        <span class="prog-badge ${p.completed ? "done" : ""}">${p.completed ? "SOLVED ✓" : `${filled}/81`}</span>
       </div>
     `;
     card.appendChild(info);
@@ -376,6 +404,7 @@ async function refreshLibrary() {
 }
 
 function loadPuzzleIntoPlay(p) {
+  clearTimeout(state.autosaveTimer);
   state.activePuzzleId = p.id;
   state.clues = p.clues.slice();
   state.current = p.current.slice();
@@ -406,7 +435,11 @@ function loadPuzzleIntoPlay(p) {
 }
 
 async function saveCurrentPuzzle(thumbnailOverride = null) {
+  clearTimeout(state.autosaveTimer);
   if (!state.activePuzzleId && state.clues.every((v) => v === 0) && state.current.every((v) => v === 0)) {
+    return;
+  }
+  if (els.playStage.classList.contains("hidden")) {
     return;
   }
   const completed = state.current.every((v) => v >= 1 && v <= 9) && computeConflicts(state.current).size === 0;
@@ -436,22 +469,54 @@ async function saveCurrentPuzzle(thumbnailOverride = null) {
 
 // ---- Screenshot Import & OCR Inspector ----
 
+function loadDataUrlIntoInspector(dataUrl, filename = "clipboard-screenshot.png") {
+  state.importImageB64 = dataUrl;
+  state.importFilename = filename;
+  state.importCorners = null;
+
+  const img = new Image();
+  img.onload = async () => {
+    state.importImgObj = img;
+    await runOcrAndOpenModal(null);
+  };
+  img.src = dataUrl;
+}
+
 function handleImageBlob(blob, filename = "screenshot.png") {
   const reader = new FileReader();
-  reader.onload = async () => {
-    const dataUrl = reader.result;
-    state.importImageB64 = dataUrl;
-    state.importFilename = filename;
-    state.importCorners = null;
-
-    const img = new Image();
-    img.onload = async () => {
-      state.importImgObj = img;
-      await runOcrAndOpenModal(null);
-    };
-    img.src = dataUrl;
-  };
+  reader.onload = () => loadDataUrlIntoInspector(reader.result, filename);
   reader.readAsDataURL(blob);
+}
+
+async function handleClipboardPaste() {
+  const now = Date.now();
+  if (now - state.lastPasteAt < 400) return;
+  state.lastPasteAt = now;
+
+  // 1. Try standard browser async clipboard API first if available
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.read === "function") {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith("image/"));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          handleImageBlob(blob, "clipboard-screenshot.png");
+          return;
+        }
+      }
+    }
+  } catch {
+    // WebKitGTK frequently rejects navigator.clipboard.read(); fall back to native OS clipboard
+  }
+
+  // 2. Native Rust OS clipboard (GTK Clipboard + Wayland wl-paste + X11 xclip)
+  try {
+    const dataUrl = await invoke("read_clipboard_image");
+    loadDataUrlIntoInspector(dataUrl, "clipboard-screenshot.png");
+  } catch (err) {
+    showToast(String(err));
+  }
 }
 
 async function runOcrAndOpenModal(manualCorners) {
@@ -472,13 +537,14 @@ async function runOcrAndOpenModal(manualCorners) {
     state.importCorners = res.corners.map((pt) => pt.slice());
     state.importSelectedIdx = 0;
 
-    // Pre-fill date & time if first scan
     if (!manualCorners) {
       const dt = nowDateTimeLocal();
       els.impDate.value = res.suggested_date || dt.date;
       els.impTime.value = res.suggested_time || dt.time;
       const baseName = (state.importFilename || "").replace(/\.[^.]+$/, "");
-      els.impTitle.value = baseName && baseName !== "screenshot" ? baseName : "Newspaper Sudoku";
+      els.impTitle.value = baseName && baseName !== "screenshot" && baseName !== "clipboard-screenshot"
+        ? baseName
+        : "Newspaper Sudoku";
       els.impSource.value = "";
       els.impMemo.value = state.importFilename ? `Imported from ${state.importFilename}` : "";
     }
@@ -531,7 +597,7 @@ function drawCornerCanvas() {
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
   const pts = state.importCorners.map(([nx, ny]) => [nx * canvas.width, ny * canvas.height]);
-  ctx.strokeStyle = "#246854";
+  ctx.strokeStyle = "#215c4a";
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(pts[0][0], pts[0][1]);
@@ -541,7 +607,7 @@ function drawCornerCanvas() {
 
   const labels = ["TL", "TR", "BR", "BL"];
   pts.forEach(([x, y], i) => {
-    ctx.fillStyle = i === state.draggingCorner ? "#b83b2a" : "#246854";
+    ctx.fillStyle = i === state.draggingCorner ? "#9f2d20" : "#215c4a";
     ctx.beginPath();
     ctx.arc(x, y, 7, 0, Math.PI * 2);
     ctx.fill();
@@ -644,8 +710,8 @@ function renderCellInspector() {
     }
   } else {
     const info = document.createElement("div");
-    info.style.cssText = "font-size:11px;color:#6f685c;";
-    info.textContent = "Empty cell detected (click a number below to insert a clue).";
+    info.style.cssText = "font-size:11px;color:#6f685c;font-style:italic;";
+    info.textContent = "Empty cell detected (click a digit below to insert a printed clue).";
     els.probBars.appendChild(info);
   }
 
@@ -700,6 +766,18 @@ document.getElementById("btnOpenImport").addEventListener("click", () => els.fil
 document.getElementById("btnChooseFileHero").addEventListener("click", () => els.fileInput.click());
 document.getElementById("btnChooseAnother").addEventListener("click", () => els.fileInput.click());
 
+document.getElementById("btnPasteSidebar").addEventListener("click", handleClipboardPaste);
+document.getElementById("btnPasteHero").addEventListener("click", handleClipboardPaste);
+document.getElementById("btnPasteModal").addEventListener("click", handleClipboardPaste);
+
+document.getElementById("btnOpenSaveFolder").addEventListener("click", async () => {
+  try {
+    await invoke("open_save_folder");
+  } catch (err) {
+    showToast(String(err));
+  }
+});
+
 els.fileInput.addEventListener("change", (e) => {
   const f = e.target.files?.[0];
   if (f) handleImageBlob(f, f.name);
@@ -711,7 +789,7 @@ document.getElementById("btnNewBlank").addEventListener("click", async () => {
   const created = await invoke("save_puzzle", {
     puzzle: {
       id: null,
-      title: "Untitled Sudoku",
+      title: "Untitled Edition",
       source: "Manual Entry",
       puzzle_date: dt.date,
       puzzle_time: dt.time,
@@ -749,8 +827,7 @@ document.getElementById("btnMetaNow").addEventListener("click", () => {
   const dt = nowDateTimeLocal();
   els.metaDate.value = dt.date;
   els.metaTime.value = dt.time;
-  setDirty(true);
-  saveCurrentPuzzle();
+  scheduleAutosave(150);
 });
 
 document.getElementById("btnConfirmImport").addEventListener("click", async () => {
@@ -802,8 +879,8 @@ document.getElementById("btnUndo").addEventListener("click", () => {
   state.clues = prev.clues;
   state.current = prev.current;
   state.pencilMasks = prev.pencilMasks;
-  setDirty(true);
   renderPlayBoard();
+  scheduleAutosave(250);
 });
 
 document.getElementById("btnRedo").addEventListener("click", () => {
@@ -817,8 +894,8 @@ document.getElementById("btnRedo").addEventListener("click", () => {
   state.clues = nxt.clues;
   state.current = nxt.current;
   state.pencilMasks = nxt.pencilMasks;
-  setDirty(true);
   renderPlayBoard();
+  scheduleAutosave(250);
 });
 
 document.getElementById("btnAutoPencil").addEventListener("click", () => {
@@ -836,8 +913,8 @@ document.getElementById("btnAutoPencil").addEventListener("click", () => {
     }
     state.pencilMasks[i] = (~used) & 0x1ff;
   }
-  setDirty(true);
   renderPlayBoard();
+  scheduleAutosave(250);
 });
 
 document.getElementById("btnHint").addEventListener("click", async () => {
@@ -853,8 +930,8 @@ document.getElementById("btnHint").addEventListener("click", async () => {
   state.pencilMasks[hint.index] = 0;
   els.hintText.textContent = hint.reason;
   els.hintBanner.classList.remove("hidden");
-  setDirty(true);
   renderPlayBoard();
+  scheduleAutosave(250);
   checkCompletionBanner();
 });
 
@@ -885,8 +962,8 @@ document.getElementById("btnSolve").addEventListener("click", async () => {
     pushUndo();
     state.current = solved;
     state.pencilMasks.fill(0);
-    setDirty(true);
     renderPlayBoard();
+    scheduleAutosave(150);
     checkCompletionBanner();
   } catch (err) {
     els.solverStatus.textContent = String(err);
@@ -898,31 +975,38 @@ els.btnEditClues.addEventListener("click", () => {
   state.editCluesMode = !state.editCluesMode;
   els.btnEditClues.classList.toggle("active", state.editCluesMode);
   els.solverStatus.textContent = state.editCluesMode
-    ? "Editing fixed clues — click again when done."
+    ? "Editing printed clues — click again when done."
     : "Ready";
 });
 
 document.getElementById("btnSaveNow").addEventListener("click", () => saveCurrentPuzzle());
 
 [els.metaTitle, els.metaSource, els.metaDate, els.metaTime, els.metaMemo].forEach((inp) => {
-  inp.addEventListener("input", () => setDirty(true));
+  inp.addEventListener("input", () => scheduleAutosave(400));
   inp.addEventListener("change", () => saveCurrentPuzzle());
 });
 
 els.btnToggleTimer.addEventListener("click", () => {
   state.timerPaused = !state.timerPaused;
   els.btnToggleTimer.textContent = state.timerPaused ? "▶" : "⏸";
+  saveCurrentPuzzle();
 });
 
 setInterval(() => {
   if (!els.playStage.classList.contains("hidden") && !state.timerPaused) {
     state.elapsedSeconds++;
     els.timerDisplay.textContent = fmtDuration(state.elapsedSeconds);
-    if (state.elapsedSeconds % 15 === 0 && state.dirty) {
+    if (state.elapsedSeconds % 10 === 0) {
       saveCurrentPuzzle();
     }
   }
 }, 1000);
+
+window.addEventListener("beforeunload", () => {
+  if (state.dirty) {
+    saveCurrentPuzzle();
+  }
+});
 
 // Search & Filters
 [els.searchInput, els.filterDate, els.sortOrder].forEach((el) => {
@@ -930,11 +1014,21 @@ setInterval(() => {
   el.addEventListener("change", renderSidebar);
 });
 
-// Keyboard navigation for Play Board & OCR Board
+// Keyboard navigation + reliable Ctrl+V everywhere outside text inputs
 window.addEventListener("keydown", (e) => {
-  if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+  const inTextInput =
+    document.activeElement &&
+    (["TEXTAREA", "SELECT"].includes(document.activeElement.tagName) ||
+      (document.activeElement.tagName === "INPUT" &&
+        ["text", "search", "date", "time"].includes(document.activeElement.type)));
+
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && !inTextInput) {
+    e.preventDefault();
+    handleClipboardPaste();
     return;
   }
+
+  if (inTextInput) return;
 
   // OCR Modal active
   if (!els.importModal.classList.contains("hidden")) {
@@ -976,7 +1070,8 @@ window.addEventListener("keydown", (e) => {
   }
 
   if (e.key.toLowerCase() === "n") {
-    els.btnModePencil.click();
+    if (state.pencilMode) els.btnModeNormal.click();
+    else els.btnModePencil.click();
     return;
   }
   if (e.key >= "1" && e.key <= "9") {
@@ -998,7 +1093,7 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// Global Clipboard Paste (Ctrl+V screenshots!)
+// Fallback DOM Paste event (if WebView delivers clipboardData directly)
 window.addEventListener("paste", (e) => {
   const items = e.clipboardData?.items;
   if (!items) return;
@@ -1007,6 +1102,7 @@ window.addEventListener("paste", (e) => {
       const blob = item.getAsFile();
       if (blob) {
         e.preventDefault();
+        state.lastPasteAt = Date.now();
         handleImageBlob(blob, "clipboard-screenshot.png");
       }
       return;
@@ -1038,4 +1134,17 @@ window.addEventListener("drop", (e) => {
 });
 
 // Init
-refreshLibrary();
+(async function init() {
+  const today = new Date();
+  els.mastheadToday.textContent = today
+    .toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+    .toUpperCase();
+  try {
+    const loc = await invoke("get_save_location");
+    els.saveLocPath.textContent = loc;
+    els.saveLocPath.title = loc;
+  } catch {
+    els.saveLocPath.textContent = "AppData/puzzles.json";
+  }
+  await refreshLibrary();
+})();

@@ -43,8 +43,11 @@ Screenshot (PNG/JPEG/WebP, Light or Dark Mode)
 
 - **Zero-Friction Screenshot Import**:
   - Global **Drag & Drop** anywhere in the window
-  - Global **Clipboard Paste (`Ctrl+V`)** straight from your PDF reader's screenshot tool
+  - Native **Clipboard Paste (`Ctrl+V`)** (backed by GTK3 / Wayland `wl-paste` / X11 `xclip` + browser clipboard fallback, plus **Paste (Ctrl+V)** button)
   - **File Picker** for PNG, JPEG, WebP, BMP, etc.
+- **Instant Autosave & Local Archive**:
+  - Changes to digits, pencil marks, clues, and metadata autosave immediately (~250–400ms debounce)
+  - Saved locally in `puzzles.json` inside your OS app data folder (on Linux: `~/.local/share/com.newsprint.sudoku/puzzles.json`), with an in-app **Open Folder** button in the sidebar footer
 - **Date, Time & Edition Archive**:
   - Auto-parses dates and times from screenshot filenames (e.g. `Screenshot 2026-12-18 at 13.20.44.png`, `NYT_20261105_07-45.jpg`)
   - Editable **Date (`YYYY-MM-DD`)**, **Time (`HH:MM`)** with quick presets (`Now`, `Morning 07:00`, `Evening 18:00`), **Title**, **Newspaper / PDF Source**, and **Edition Notes**

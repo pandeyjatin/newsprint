@@ -47,6 +47,10 @@ fn store_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("puzzles.json"))
 }
 
+pub fn get_store_path_string(app: &AppHandle) -> Result<String, String> {
+    Ok(store_path(app)?.to_string_lossy().into_owned())
+}
+
 pub fn load_all(app: &AppHandle) -> Result<Vec<SavedPuzzle>, String> {
     let path = store_path(app)?;
     if !path.exists() {

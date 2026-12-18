@@ -99,6 +99,97 @@ fn get_current_datetime() -> (String, String) {
     )
 }
 
+#[tauri::command]
+fn get_save_location(app: AppHandle) -> Result<String, String> {
+    library::get_store_path_string(&app)
+}
+
+#[tauri::command]
+fn open_save_folder(app: AppHandle) -> Result<String, String> {
+    let file_path = library::get_store_path_string(&app)?;
+    let dir = std::path::Path::new(&file_path)
+        .parent()
+        .ok_or_else(|| "Invalid save directory".to_string())?;
+    #[cfg(target_os = "linux")]
+    let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(dir).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = std::process::Command::new("explorer").arg(dir).spawn();
+    Ok(file_path)
+}
+
+#[tauri::command]
+fn read_clipboard_image(app: AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::sync::mpsc;
+        let (tx, rx) = mpsc::channel::<Result<Vec<u8>, String>>();
+        let app_res = app.run_on_main_thread(move || {
+            let cb = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+            if let Some(pix) = cb.wait_for_image() {
+                match pix.save_to_bufferv("png", &[]) {
+                    Ok(bytes) => {
+                        let _ = tx.send(Ok(bytes));
+                        return;
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Err(format!("Clipboard image encode failed: {e}")));
+                        return;
+                    }
+                }
+            }
+            for uri in cb.wait_for_uris() {
+                let s = uri.as_str();
+                if let Some(path) = s.strip_prefix("file://") {
+                    let decoded = path.replace("%20", " ");
+                    if let Ok(bytes) = std::fs::read(&decoded) {
+                        if image::guess_format(&bytes).is_ok() {
+                            let _ = tx.send(Ok(bytes));
+                            return;
+                        }
+                    }
+                }
+            }
+            let _ = tx.send(Err("No image in GTK clipboard".into()));
+        });
+
+        if app_res.is_ok() {
+            if let Ok(Ok(bytes)) = rx.recv_timeout(std::time::Duration::from_millis(1200)) {
+                return Ok(format!("data:image/png;base64,{}", B64.encode(bytes)));
+            }
+        }
+
+        // Wayland wl-paste fallback
+        for mime in ["image/png", "image/jpeg", "image/webp", "image/bmp"] {
+            if let Ok(out) = std::process::Command::new("wl-paste")
+                .args(["--no-newline", "--type", mime])
+                .output()
+            {
+                if out.status.success() && !out.stdout.is_empty() {
+                    return Ok(format!("data:{mime};base64,{}", B64.encode(out.stdout)));
+                }
+            }
+        }
+        // X11 xclip fallback
+        if let Ok(out) = std::process::Command::new("xclip")
+            .args(["-selection", "clipboard", "-t", "image/png", "-o"])
+            .output()
+        {
+            if out.status.success() && !out.stdout.is_empty() {
+                return Ok(format!("data:image/png;base64,{}", B64.encode(out.stdout)));
+            }
+        }
+        return Err("No image found on clipboard. Copy or screenshot an image first.".into());
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Err("Use browser paste or file picker on this OS.".into())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -110,7 +201,10 @@ pub fn run() {
             list_puzzles,
             save_puzzle,
             delete_puzzle,
-            get_current_datetime
+            get_current_datetime,
+            get_save_location,
+            open_save_folder,
+            read_clipboard_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running Newsprint Sudoku");
