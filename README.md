@@ -135,3 +135,10 @@ The embedded `src-tauri/src/digit_cnn.bin` model was trained on 18,000 synthetic
 ```bash
 python3 scripts/train_digit_cnn.py
 ```
+
+### Screenshots
+<img width="1920" height="1080" alt="Screenshot_20261218_134609" src="https://github.com/user-attachments/assets/a95211b5-84fb-4222-92c9-00bbeed41622" />
+
+<img width="1920" height="1080" alt="Screenshot_20261218_134711" src="https://github.com/user-attachments/assets/5e144c92-09a8-422d-b8eb-7ad027d0000e" />
+
+
