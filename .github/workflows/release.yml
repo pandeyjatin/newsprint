@@ -1,0 +1,170 @@
+name: Cross-Platform Release
+
+on:
+  push:
+    branches: ["main", "master"]
+  workflow_dispatch:
+    inputs:
+      tag_suffix:
+        description: "Optional tag override (e.g. v0.1.0)"
+        required: false
+
+jobs:
+  check:
+    name: Check [RELEASE] Commit Marker
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.meta.outputs.should_release }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect commit message for [RELEASE]
+        id: meta
+        shell: bash
+        run: |
+          MSG=$(git log -1 --pretty=%B)
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          VERSION=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]] || grep -q '\[RELEASE' <<< "$MSG"; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            CUSTOM_VER=$(echo "$MSG" | sed -n 's/.*\[RELEASE[[:space:]]\+v\?\([0-9][0-9A-Za-z._-]*\)\].*/\1/p' | head -n1)
+            if [[ -n "${{ github.event.inputs.tag_suffix }}" ]]; then
+              TAG="${{ github.event.inputs.tag_suffix }}"
+            elif [[ -n "$CUSTOM_VER" ]]; then
+              TAG="v${CUSTOM_VER}"
+            else
+              TAG="v${VERSION}-${SHORT_SHA}"
+            fi
+            echo "tag_name=$TAG" >> "$GITHUB_OUTPUT"
+            echo "Release triggered: tag=$TAG"
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "No [RELEASE] marker in commit message. Skipping release."
+          fi
+
+  build:
+    name: Build (${{ matrix.label }})
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x86_64
+            os: ubuntu-22.04
+            platform: linux
+            rust_target: x86_64-unknown-linux-gnu
+          - label: Windows x86_64
+            os: windows-latest
+            platform: windows
+            rust_target: x86_64-pc-windows-msvc
+          - label: macOS Universal
+            os: macos-latest
+            platform: macos
+            rust_target: universal-apple-darwin
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libgtk-3-dev \
+            libssl-dev \
+            libxdo-dev
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.rust_target }}
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.platform }}
+
+      - name: Run Rust unit & OCR tests (Linux)
+        if: matrix.platform == 'linux'
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: Build Tauri app & installers
+        working-directory: src-tauri
+        run: |
+          npx --yes @tauri-apps/cli@^2 build --target ${{ matrix.rust_target }}
+
+      - name: Collect installers and standalone executables
+        shell: bash
+        run: |
+          mkdir -p release-out
+          BUNDLE_DIR="src-tauri/target/${{ matrix.rust_target }}/release/bundle"
+
+          if [[ "${{ matrix.platform }}" == "linux" ]]; then
+            cp src-tauri/target/${{ matrix.rust_target }}/release/newsprint-sudoku release-out/newsprint-sudoku-linux-x86_64
+            find "$BUNDLE_DIR" -type f \( -name "*.deb" -o -name "*.AppImage" -o -name "*.rpm" \) -exec cp {} release-out/ \;
+          elif [[ "${{ matrix.platform }}" == "windows" ]]; then
+            cp src-tauri/target/${{ matrix.rust_target }}/release/newsprint-sudoku.exe release-out/newsprint-sudoku-windows-x86_64.exe
+            find "$BUNDLE_DIR" -type f \( -name "*.exe" -o -name "*.msi" \) -exec cp {} release-out/ \;
+          elif [[ "${{ matrix.platform }}" == "macos" ]]; then
+            cp src-tauri/target/${{ matrix.rust_target }}/release/newsprint-sudoku release-out/newsprint-sudoku-macos-universal
+            find "$BUNDLE_DIR" -type f -name "*.dmg" -exec cp {} release-out/ \;
+            if [[ -d "$BUNDLE_DIR/macos" ]]; then
+              tar -czf release-out/Newsprint-Sudoku-macos-universal.app.tar.gz -C "$BUNDLE_DIR/macos" .
+            fi
+          fi
+          ls -lh release-out/
+
+      - name: Upload platform release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ matrix.platform }}
+          path: release-out/*
+          if-no-files-found: error
+
+  publish:
+    name: Create GitHub Release
+    needs: [check, build]
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform assets
+        uses: actions/download-artifact@v4
+        with:
+          path: all-assets
+          pattern: release-assets-*
+          merge-multiple: true
+
+      - name: List final release assets
+        run: ls -lh all-assets/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.check.outputs.tag_name }}
+          name: "Newsprint Sudoku ${{ needs.check.outputs.tag_name }}"
+          generate_release_notes: true
+          body: |
+            Automated cross-platform release triggered by `[RELEASE]` in commit `${{ github.sha }}`.
+
+            ### Downloads
+            - **Windows**: `.exe` (NSIS installer + standalone `newsprint-sudoku-windows-x86_64.exe`) and `.msi`
+            - **Linux**: `.AppImage`, `.deb`, `.rpm`, and standalone `newsprint-sudoku-linux-x86_64`
+            - **macOS (Apple Silicon & Intel Universal)**: `.dmg`, `.app.tar.gz`, and standalone `newsprint-sudoku-macos-universal`
+              *(Unsigned build — on macOS, right-click the app → **Open**, or run `xattr -cr "/Applications/Newsprint Sudoku.app"` if Gatekeeper prompts.)*
+          files: all-assets/*

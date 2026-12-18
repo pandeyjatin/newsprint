@@ -139,6 +139,10 @@ The embedded `src-tauri/src/digit_cnn.bin` model was trained on 18,000 synthetic
 python3 scripts/train_digit_cnn.py
 ```
 
+### Automated Cross-Platform Releases
+
+Pushing a commit to `main` or `master` whose commit message contains `[RELEASE]` (or `[RELEASE v1.0.0]`) triggers [.github/workflows/release.yml](.github/workflows/release.yml), which runs `cargo test`, builds **Windows (`.exe` / `.msi`)**, **Linux (`.AppImage` / `.deb` / `.rpm` / binary)**, and **macOS Universal (`.dmg` / `.app.tar.gz` / binary)**, and publishes a GitHub Release automatically.
+
 ### Screenshots
 <img width="1920" height="1080" alt="Screenshot_20261218_134609" src="https://github.com/user-attachments/assets/a95211b5-84fb-4222-92c9-00bbeed41622" />
 
